@@ -763,6 +763,7 @@ Class AA_GecoModule extends AA_GenericModule
     const AA_UI_TASK_ADDNEW_DLG="GetGecoAddNewDlg";
     const AA_UI_TASK_MODIFY_DLG="GetGecoModifyDlg";
     const AA_UI_TASK_ADDNEWMULTI_DLG="GetGecoAddNewMultiDlg";
+    const AA_UI_TASK_UPDATEMULTI_DLG="GetGecoUpdateMultiDlg";
     //------------------------------------
 
     //Dialoghi
@@ -802,6 +803,11 @@ Class AA_GecoModule extends AA_GenericModule
         $taskManager->RegisterTask("GetGecoAddNewMultiPreviewDlg");
         $taskManager->RegisterTask("GecoAddNewMulti");
         $taskManager->RegisterTask("GetGecoAddNewMultiResultDlg");
+        $taskManager->RegisterTask("GetGecoUpdateMultiDlg");
+        $taskManager->RegisterTask("GetGecoUpdateMultiPreviewCalc");
+        $taskManager->RegisterTask("GetGecoUpdateMultiPreviewDlg");
+        $taskManager->RegisterTask("GecoUpdateMulti");
+        $taskManager->RegisterTask("GetGecoUpdateMultiResultDlg");
         $taskManager->RegisterTask("GetGecoTrashDlg");
         $taskManager->RegisterTask("TrashGeco");
         $taskManager->RegisterTask("GetGecoDeleteDlg");
@@ -933,6 +939,13 @@ Class AA_GecoModule extends AA_GenericModule
         $content=$this->TemplateGenericSection_Pubblicate($params,$bCanModify);
         //$content->EnableExportFunctions(false);
         $content->EnableTrash(false);
+
+        //FR-GECO-04: aggiornamento massivo da CSV solo sulle schede pubblicate (non revisionate/cestinate)
+        if($bCanModify && (!isset($params['revisionate']) || $params['revisionate'] != 1) && (!isset($params['cestinate']) || $params['cestinate'] == 0))
+        {
+            $content->EnableUpdateMulti();
+            $content->SetUpdateMultiDlgTask(static::AA_UI_TASK_UPDATEMULTI_DLG);
+        }
 
         return $content->toObject();
     }
@@ -1536,6 +1549,237 @@ Class AA_GecoModule extends AA_GenericModule
         if($con_errore > 0)
         {
             $desc.="<p><b>".$con_errore." righe con errori</b> non sono state importate: verificare i dettagli nella fase di anteprima e correggere il file csv prima di un nuovo caricamento.</p>";
+        }
+
+        $wnd->AddView(new AA_JSON_Template_Template("",array("type"=>"clean","autoheight"=>true,"template"=>$desc)));
+
+        return $wnd;
+    }
+
+    //Template dlg aggiornamento massivo da csv (fase 1 di 3): scelta file + causale di aggiornamento (FR-GECO-04)
+    public function Template_GetGecoUpdateMultiDlg()
+    {
+        $id=static::AA_UI_PREFIX."_GetGecoUpdateMultiDlg_".uniqid();
+
+        $form_data=array();
+
+        $platform=AA_Platform::GetInstance($this->oUser);
+
+        $wnd=new AA_GenericFormDlg($id, "Aggiornamento massivo da file CSV", $this->id,$form_data,$form_data);
+
+        $wnd->SetLabelAlign("right");
+        $wnd->SetLabelWidth(120);
+
+        $wnd->SetWidth(720);
+        $wnd->SetHeight(640);
+        $wnd->SetBottomPadding(36);
+        $wnd->EnableValidation();
+
+        $descr="<ul>Il file csv deve avere le seguenti caratteristiche:";
+        $descr.="<li>la prima riga deve contenere i nomi dei campi;</li>";
+        $descr.="<li>la codifica dei caratteri deve essere in formato UTF-8 (è accettato anche ISO-8859-1);</li>";
+        $descr.="<li>il carattere \"|\" (pipe) deve essere utilizzato come separatore dei campi;</li>";
+        $descr.="<li>ogni riga identifica la scheda da aggiornare con la colonna <b>id</b> (come nel file generato dalla funzione di esportazione in csv); vengono aggiornate solo le schede <b>pubblicate</b>;</li>";
+        $descr.="<li>i campi obbligatori nell'intestazione sono: <b>id</b>, <b>anno</b>, <b>titolo</b> (o <b>nome</b>), <b>descrizione</b>, <b>responsabile_nome</b>, <b>responsabile_qualifica</b>, <b>norma_estremi</b>, <b>norma_link</b>, <b>modalita_tipo</b>, <b>modalita_link</b>, <b>beneficiario_nominativo</b>, <b>beneficiario_cf</b>, <b>importo_impegnato</b>, <b>importo_erogato</b>; gli altri campi (beneficiario_piva, beneficiario_persona_fisica, beneficiario_privacy, link_curriculum, link_progetto, link_normativa, note) sono opzionali; le colonne di sistema aggiornamento, stato e struttura sono ignorate;</li>";
+        $descr.="<li>la causale di aggiornamento puo' essere indicata anche nel file con le colonne opzionali <b>revisione_tipo</b>, <b>revisione_estremi</b>, <b>revisione_causale</b>: se nella riga sono valorizzati sia gli estremi sia la causale, prevalgono quelli del file; in caso contrario si utilizzano quelli inseriti qui sotto.</li>";
+        $descr.="</ul>";
+        $descr.="<p>Per un riferimento completo sull'utilizzo di questa funzionalità, consultare la <a href='".$platform->GetModulePathURL($this->GetId())."/docs/guida_import_geco.pdf' target='_blank'>guida all'importazione da file CSV (PDF)</a>.</p>";
+        $descr.="<hr/>";
+
+        $wnd->AddGenericObject(new AA_JSON_Template_Template("",array("type"=>"clean","autoheight"=>true,"template"=>"<div style='margin-bottom: 1em;'>Questa funzionalità permette di aggiornare le schede pubblicate tramite importazione da file csv.".$descr."</div>")));
+        $wnd->AddGenericObject(new AA_JSON_Template_Generic("",array("height"=>30)));
+
+        //csv
+        $wnd->AddFileUploadField("GecoUpdateMultiCSV","Scegli il file csv...", array("required"=>true,"validateFunction"=>"IsFile","bottomLabel"=>"*Caricare solo documenti in formato csv (dimensione max: 2Mb).","accept"=>"application/csv"));
+
+        $wnd->AddGenericObject(new AA_JSON_Template_Generic("",array("height"=>20)));
+
+        //Causale di aggiornamento: stessa struttura della modifica manuale su scheda pubblicata
+        //Non required lato form: la validazione avviene in anteprima per riga (fallback causale CSV)
+        $wnd->AddCheckBoxField("Revisione_tipo"," ", array("bottomPadding"=>32,"labelWidth"=>80, "gravity"=>1, "labelRight"=>"<b>Modifica sostanziale</b>","bottomLabel"=>"*Abilita se la modifica e' di tipo sostanziale."));
+
+        $wnd->AddTextField("Revisione_estremi","Estremi",array("gravity"=>1,"labelWidth"=>80,"bottomPadding"=>32, "bottomLabel"=>"*Inserisci il numero e la data del documento di modifica (max 250 caratteri). Se valorizzati nel file csv (revisione_estremi), quelli del file prevalgono per riga.", "placeholder"=>"es. prot.n. 123 del 2024-06-01..."));
+
+        $wnd->AddTextareaField("Revisione_causale","Causale",array("gravity"=>1,"labelWidth"=>80,"bottomPadding"=>32, "bottomLabel"=>"*Inserisci una breve descrizione dei motivi della modifica (max 1000 caratteri). Se valorizzata nel file csv (revisione_causale), quella del file prevale per riga.", "placeholder"=>"..."));
+
+        $wnd->EnableCloseWndOnSuccessfulSave();
+
+        $wnd->enableRefreshOnSuccessfulSave(false);
+
+        $wnd->SetApplyButtonName("Procedi");
+
+        $wnd->SetSaveTask("GetGecoUpdateMultiPreviewCalc");
+
+        return $wnd;
+    }
+
+    //Template dlg aggiornamento massivo preview (fase 2 di 3): anteprima righe CSV - OK / Invariata / Errore
+    public function Template_GetGecoUpdateMultiPreviewDlg()
+    {
+        $id=static::AA_UI_PREFIX."_GetGecoUpdateMultiPreviewDlg_".uniqid();
+
+        $form_data=array();
+
+        $wnd=new AA_GenericFormDlg($id, "Aggiornamento massivo da file CSV - fase 2 di 3", $this->id,$form_data,$form_data);
+
+        $wnd->SetWidth(1280);
+        $wnd->SetHeight(720);
+
+        $columns=array(
+            array("id"=>"riga","header"=>array("<div style='text-align: center'>Riga</div>",array("content"=>"textFilter")),"width"=>60, "sort"=>"text","css"=>"AA_TableCell_Center"),
+            array("id"=>"id","header"=>array("<div style='text-align: center'>Id</div>",array("content"=>"textFilter")),"width"=>70, "sort"=>"text","css"=>"AA_TableCell_Center"),
+            array("id"=>"anno","header"=>array("<div style='text-align: center'>Anno</div>",array("content"=>"textFilter")),"width"=>70, "sort"=>"text","css"=>"AA_TableCell_Center"),
+            array("id"=>"titolo","header"=>array("<div style='text-align: center'>Titolo</div>",array("content"=>"textFilter")),"fillspace"=>true, "sort"=>"text","css"=>"AA_TableCell_Left"),
+            array("id"=>"beneficiario","header"=>array("<div style='text-align: center'>Beneficiario</div>",array("content"=>"textFilter")),"width"=>280, "sort"=>"text","css"=>"AA_TableCell_Left"),
+            array("id"=>"stato","header"=>array("<div style='text-align: center'>Stato</div>",array("content"=>"textFilter")),"width"=>110, "sort"=>"text","css"=>"AA_TableCell_Center"),
+            array("id"=>"errori","header"=>array("<div style='text-align: center'>Errori</div>",array("content"=>"textFilter")),"width"=>130, "sort"=>"text","css"=>"AA_TableCell_Center")
+        );
+
+        $data=AA_SessionVar::Get("GecoUpdateMultiFromCSV_ParsedData")->GetValue();
+
+        if(!is_array($data))
+        {
+            AA_Log::Log(__METHOD__." - dati csv non validi: ".print_r($data,TRUE),100);
+            $data=array();
+        }
+
+        //Conteggio righe pronte / invariate / con errori
+        $ok=0; $inv=0; $err=0;
+        foreach($data as $cur)
+        {
+            if(!empty($cur['errore'])) $err++;
+            elseif(isset($cur['stato']) && $cur['stato']=="invariata") $inv++;
+            else $ok++;
+        }
+
+        //Errori per riga (per la lista inline e il dettaglio)
+        $all_errors=array();
+        foreach($data as $cur)
+        {
+            if(!empty($cur['errore']))
+                foreach($cur['errors'] as $e) $all_errors[]="Riga ".$cur['linea'].": ".$e;
+        }
+
+        //Descrizione: div chiusi (no <p>), errori inline; height esplicito in funzione del contenuto
+        $desc="<div style='padding:4px 6px;font-size:13px;'>";
+        $desc.="<div>Sono state riconosciute <b>".sizeof((array)$data)." righe</b>: <b>".$ok." pronte per l'aggiornamento</b>";
+        if($inv > 0) $desc.=", <b>".$inv." invariate</b> (non verranno applicate)";
+        if($err > 0)
+        {
+            $desc.="<b>, ".$err." con errori</b> (non verranno applicate).</div>";
+            $desc.="<div class='AA_ErrorBox'>";
+            foreach($all_errors as $e) $desc.="<div>".htmlspecialchars($e)."</div>";
+            $desc.="</div>";
+        }
+        else
+        {
+            $desc.=".</div>";
+        }
+        $desc.="</div>";
+
+        //Height: base se tutto ok, cresce con il numero di errori (tetto 360px)
+        $height=50;
+        if(sizeof($all_errors)>0) $height=min(60+sizeof($all_errors)*18,360);
+        $wnd->AddGenericObject(new AA_JSON_Template_Template("",array("type"=>"clean","height"=>$height,"template"=>$desc)));
+
+        //Tabella: tutte le righe (OK, invariate e con errori)
+        $tabledata=array();
+        foreach($data as $cur)
+        {
+            if(!empty($cur['errore']))
+            {
+                $stato="<b style='color: red'>Errore</b>";
+                $json_errors=htmlspecialchars(json_encode($cur['errors']), ENT_QUOTES);
+                $click='AA_MainApp.utils.callHandler("onCsvImportErrorsDetail", '.$json_errors.')';
+                $errori="<a href='#' onclick='".$click."'>".sizeof((array)$cur['errors'])." errori</a>";
+            }
+            elseif(isset($cur['stato']) && $cur['stato']=="invariata")
+            {
+                $stato="<b style='color: #b58900'>Invariata</b>";
+                $errori="";
+            }
+            else
+            {
+                $stato="<b style='color: green'>OK</b>";
+                $errori="";
+            }
+
+            $tabledata[]=array(
+                "riga"=>$cur['linea'],
+                "id"=>isset($cur['id']) ? $cur['id'] : "",
+                "anno"=>$cur['anno'],
+                "titolo"=>$cur['titolo'],
+                "beneficiario"=>$cur['beneficiario_nominativo']." - ".$cur['beneficiario_cf'],
+                "stato"=>$stato,
+                "errori"=>$errori
+            );
+        }
+
+        $scrollview=new AA_JSON_Template_Generic($id."_ScrollCsvUpdatePreviewTable",array(
+            "type"=>"clean",
+            "view"=>"scrollview",
+            "scroll"=>"x"
+        ));
+        $table=new AA_JSON_Template_Generic($id."_CsvUpdatePreviewTable", array(
+            "view"=>"datatable",
+            "css"=>"AA_Header_DataTable",
+            "hover"=>"AA_DataTable_Row_Hover",
+            "fixedRowHeight"=>false,
+            "rowHeight"=>40,
+            "rowLineHeight"=>18,
+            "eventHandlers"=>array("onresize"=>array("handler"=>"adjustRowHeight","module_id"=>$this->GetId())),
+            "columns"=>$columns,
+            "data"=>array_values($tabledata)
+        ));
+        $scrollview->addRowToBody($table);
+
+        $wnd->AddGenericObject($scrollview);
+
+        $wnd->EnableCloseWndOnSuccessfulSave();
+
+        $wnd->SetApplyButtonName("Aggiorna");
+
+        $wnd->SetSaveTask("GecoUpdateMulti");
+
+        return $wnd;
+    }
+
+    //Template dlg riepilogo aggiornamento massivo da csv (fase 3 di 3)
+    public function Template_GetGecoUpdateMultiResultDlg()
+    {
+        $id=$this->GetId()."_UpdateMultiResult_".uniqid();
+
+        $wnd=new AA_GenericWindowTemplate($id, "Aggiornamento massivo da file CSV - fase 3 di 3");
+
+        $wnd->SetWidth(720);
+        $wnd->SetHeight(350);
+
+        $data=AA_SessionVar::Get("GecoUpdateMultiResult")->GetValue();
+        //elimina le variabili di sessione
+        AA_SessionVar::UnsetVar("GecoUpdateMultiResult");
+
+        if(!is_array($data))
+        {
+            AA_Log::Log(__METHOD__." - dati result non validi: ".print_r($data,TRUE),100);
+            $desc="Non sono stati trovati i risultati di aggiornamento da csv.";
+            $wnd->AddView(new AA_JSON_Template_Template("",array("type"=>"clean","autoheight"=>true,"template"=>$desc)));
+
+            return $wnd;
+        }
+
+        $totali=isset($data['totali']) ? intval($data['totali']) : 0;
+        $aggiornati=isset($data['aggiornati']) ? intval($data['aggiornati']) : 0;
+        $invariati=isset($data['invariati']) ? intval($data['invariati']) : 0;
+        $con_errore=isset($data['con_errore']) ? intval($data['con_errore']) : 0;
+
+        $desc="<p>Sono state aggiornate <b>".$aggiornati." schede</b> da un totale di <b>".$totali." righe</b> riconosciute nel file.</p>";
+        if($invariati > 0)
+        {
+            $desc.="<p><b>".$invariati." righe invariate</b> non sono state applicate: i dati erano gia' uguali a quelli delle schede.</p>";
+        }
+        if($con_errore > 0)
+        {
+            $desc.="<p><b>".$con_errore." righe con errori</b> non sono state applicate: verificare i dettagli nella fase di anteprima e correggere il file csv prima di un nuovo caricamento.</p>";
         }
 
         $wnd->AddView(new AA_JSON_Template_Template("",array("type"=>"clean","autoheight"=>true,"template"=>$desc)));
@@ -4805,6 +5049,552 @@ Class AA_GecoModule extends AA_GenericModule
         $task->SetStatusAction('dlg',array("task"=>"GetGecoAddNewMultiPreviewDlg"),true);
 
         return true;
+    }
+
+    //Task aggiornamento massivo dlg (fase 1 di 3)
+    public function Task_GetGecoUpdateMultiDlg($task)
+    {
+        AA_Log::Log(__METHOD__."() - task: ".$task->GetName());
+
+        if(!$this->oUser->HasFlag(AA_Geco_Const::AA_USER_FLAG_GECO))
+        {
+            $task->SetStatus(AA_GenericTask::AA_STATUS_FAILED);
+            $task->SetError("L'utente corrente non ha i permessi per modificare gli elementi.",false);
+            return false;
+        }
+        else
+        {
+            $task->SetStatus(AA_GenericTask::AA_STATUS_SUCCESS);
+            $task->SetContent($this->Template_GetGecoUpdateMultiDlg(),true);
+            return true;
+        }
+    }
+
+    //Task aggiornamento massivo preview (fase 2 di 3)
+    public function Task_GetGecoUpdateMultiPreviewDlg($task)
+    {
+        AA_Log::Log(__METHOD__."() - task: ".$task->GetName());
+
+        if(!$this->oUser->HasFlag(AA_Geco_Const::AA_USER_FLAG_GECO))
+        {
+            $task->SetStatus(AA_GenericTask::AA_STATUS_FAILED);
+            $task->SetError("L'utente corrente non ha i permessi per modificare gli elementi.",false);
+            return false;
+        }
+        else
+        {
+            $task->SetStatus(AA_GenericTask::AA_STATUS_SUCCESS);
+            $task->SetContent($this->Template_GetGecoUpdateMultiPreviewDlg(),true);
+            return true;
+        }
+    }
+
+    //Task aggiornamento massivo da csv, passo 2 di 3: parsing righe + controlli per-riga (fase 1 di 3 -> anteprima)
+    public function Task_GetGecoUpdateMultiPreviewCalc($task)
+    {
+        $csvFile=AA_SessionFileUpload::Get("GecoUpdateMultiCSV");
+        if(!$csvFile->IsValid())
+        {
+            $task->SetStatus(AA_GenericTask::AA_STATUS_FAILED);
+            $task->SetError("File non valido",false);
+
+            return false;
+        }
+
+        $csv=$csvFile->GetValue();
+        if(!is_file($csv["tmp_name"]))
+        {
+            $task->SetStatus(AA_GenericTask::AA_STATUS_FAILED);
+            $task->SetError("File non valido (1)",false);
+            return false;
+        }
+
+        $content=file_get_contents($csv["tmp_name"]);
+        //Elimina il file temporaneo
+        if(is_file($csv["tmp_name"]))
+        {
+            unlink($csv["tmp_name"]);
+        }
+
+        //Codifica: strip BOM + fallback ISO-8859-1 se non è UTF-8 valido
+        $content=preg_replace("/\\xEF\\xBB\\xBF/","",trim($content),1);
+        if($content !== utf8_decode(utf8_encode($content)))
+        {
+            $conv=@iconv("ISO-8859-1","UTF-8",$content);
+            if(is_string($conv)) $content=$conv;
+        }
+
+        $csvRows=explode("\n",str_replace("\r","",$content));
+        $nonEmpty=array();
+        foreach($csvRows as $curLine)
+        {
+            if(trim((string)$curLine)!=="") $nonEmpty[]=$curLine;
+        }
+
+        if(sizeof($nonEmpty) < 2)
+        {
+            $task->SetStatus(AA_GenericTask::AA_STATUS_FAILED);
+            $task->SetError("Il file non contiene righe dati",false);
+
+            return false;
+        }
+
+        //Causale di prima schermata (fallback per riga, FR-GECO-04)
+        $screenCausale=array(
+            "tipo"=>(!empty($_REQUEST['Revisione_tipo']) && $_REQUEST['Revisione_tipo']!=="0") ? 1 : 0,
+            "estremi"=>isset($_REQUEST['Revisione_estremi']) ? trim((string)$_REQUEST['Revisione_estremi']) : "",
+            "causale"=>isset($_REQUEST['Revisione_causale']) ? trim((string)$_REQUEST['Revisione_causale']) : ""
+        );
+
+        //Campi canonici: le chiavi lette da Task_GecoUpdateMulti (default "" per chi mancanti)
+        $fields=array(
+            "id","anno","titolo","descrizione","note",
+            "modalita_tipo","modalita_link",
+            "norma_estremi","norma_link",
+            "responsabile_nome","responsabile_qualifica",
+            "beneficiario_nominativo","beneficiario_cf","beneficiario_piva","beneficiario_persona_fisica","beneficiario_privacy",
+            "importo_impegnato","importo_erogato",
+            "link_curriculum","link_progetto","link_normativa",
+            "revisione_tipo","revisione_estremi","revisione_causale"
+        );
+
+        //Header: mappatura nome campo -> indice colonna (ordine irrilevante)
+        $colIndex=array();
+        $header=explode("|",trim($nonEmpty[0]));
+        foreach($header as $idx=>$name)
+        {
+            $name=trim((string)$name);
+            if($name!=="") $colIndex[$name]=$idx;
+        }
+
+        //FR-GECO-02 - alias titolo/nome: l'export app emette la colonna base "nome" (ToCsv), i file legacy usano "titolo"
+        if(!isset($colIndex['titolo']) && isset($colIndex['nome'])) $colIndex['titolo']=$colIndex['nome'];
+
+        //Campi obbligatori nell'intestazione: id + i 13 di FR-GECO-03 (le colonne di sistema aggiornamento/stato/struttura sono ignorate)
+        $required=array("id","anno","titolo","descrizione","responsabile_nome","responsabile_qualifica","norma_estremi","norma_link","modalita_tipo","modalita_link","beneficiario_nominativo","beneficiario_cf","importo_impegnato","importo_erogato");
+
+        //Fail up-front se l'intestazione non contiene i campi obbligatori
+        $missing=array();
+        foreach($required as $req)
+        {
+            if(!isset($colIndex[$req])) $missing[]=$req;
+        }
+        if(sizeof($missing)>0)
+        {
+            AA_Log::Log(__METHOD__." - header non conforme, campi mancanti: ".implode(", ",$missing),100);
+
+            $task->SetStatus(AA_GenericTask::AA_STATUS_FAILED);
+            $task->SetError("File non conforme: mancano i campi obbligatori (".implode(", ",$missing).") nell'intestazione. Verificare che il file csv sia strutturato correttamente e riprovare",false);
+            return false;
+        }
+
+        //Colonne link_* presenti nell'intestazione (le assenti lasciano invariati gli allegati-link del tipo)
+        $linkColsPresent=array();
+        foreach(array("link_curriculum","link_progetto","link_normativa") as $lc)
+        {
+            if(isset($colIndex[$lc])) $linkColsPresent[]=$lc;
+        }
+
+        $modalita=AA_Geco_Const::GetListaModalita();
+        $data=array();
+        $seenIds=array();
+
+        //Normalizzazione importo per il confronto invariata: accetta formato italiano
+        //(1.234.567,00) e decimale con punto (1234567.00) senza ambiguità
+        $normNum=function($v){
+            $s=trim((string)$v);
+            if(strpos($s,",")!==false) $f=floatval(str_replace(",",".",str_replace(".","",$s)));
+            else $f=floatval($s);
+            return AA_Utils::number_format($f,2,".","");
+        };
+        $parseLinkCell=function($cell){
+            $urls=array();
+            foreach(explode(" ; ",(string)$cell) as $oneUrl)
+            {
+                $oneUrl=trim($oneUrl);
+                if($oneUrl!=="" && !in_array($oneUrl,$urls)) $urls[]=$oneUrl;
+            }
+            sort($urls);
+            return $urls;
+        };
+
+        for($i=1;$i<sizeof($nonEmpty);$i++)
+        {
+            $lineNo=$i+1; //numero riga file (header = riga 1)
+            $vals=explode("|",trim($nonEmpty[$i]));
+
+            $row=array("linea"=>$lineNo);
+            foreach($fields as $f) $row[$f]="";
+            foreach($colIndex as $name=>$idx)
+            {
+                if(in_array($name,$fields) && isset($vals[$idx])) $row[$name]=trim((string)$vals[$idx]);
+            }
+            $row['link_cols']=$linkColsPresent;
+
+            //Controlli per riga: un errore per campo (FR-GECO-04)
+            $errors=array();
+            $obj=null;
+
+            //Id: obbligatorio, numerico, univoco nel file
+            if($row['id']==="")
+            {
+                $errors[]="Campo obbligatorio mancante: id";
+            }
+            elseif(!is_numeric($row['id']) || intval($row['id'])<=0)
+            {
+                $errors[]="Id non valido: ".$row['id'];
+            }
+            elseif(isset($seenIds[intval($row['id'])]))
+            {
+                $errors[]="Id duplicato nel file: ".$row['id'];
+            }
+            else
+            {
+                $seenIds[intval($row['id'])]=$lineNo;
+                $obj=new AA_Geco(intval($row['id']),$this->oUser);
+                if(!$obj->IsValid())
+                {
+                    $errors[]="Scheda con id ".$row['id']." non trovata";
+                    $obj=null;
+                }
+                elseif(($obj->GetStatus()&AA_Const::AA_STATUS_PUBBLICATA)==0)
+                {
+                    $errors[]="La scheda con id ".$row['id']." non e' pubblicata";
+                    $obj=null;
+                }
+                elseif(($obj->GetUserCaps($this->oUser) & AA_Const::AA_PERMS_WRITE)==0)
+                {
+                    $errors[]="Permessi di modifica insufficienti per la scheda con id ".$row['id'];
+                    $obj=null;
+                }
+            }
+
+            //Obbligatori mancanti (escluso id, gia' gestito sopra)
+            foreach(array_slice($required,1) as $req)
+            {
+                if($row[$req]==="") $errors[]="Campo obbligatorio mancante: ".$req;
+            }
+
+            //Anno
+            if($row['anno']!="" && (!is_numeric($row['anno']) || intval($row['anno']) < 2020))
+                $errors[]="Anno non valido (minimo 2020): ".$row['anno'];
+
+            //Modalità di scelta del beneficiario
+            if($row['modalita_tipo']!=="" && !isset($modalita[$row['modalita_tipo']]))
+                $errors[]="Modalità di scelta del beneficiario non valida: ".$row['modalita_tipo'];
+            if($row['modalita_link']!=="" && strpos($row['modalita_link'],"https")===false)
+                $errors[]="Link modalità non valido (deve contenere https): ".$row['modalita_link'];
+
+            //Norma
+            if($row['norma_link']!=="" && strpos($row['norma_link'],"https")===false)
+                $errors[]="Link norma non valido (deve contenere https): ".$row['norma_link'];
+
+            //Beneficiario persona fisica: solo 0 o 1
+            if($row['beneficiario_persona_fisica']!=="" && !in_array($row['beneficiario_persona_fisica'],array("0","1")))
+                $errors[]="beneficiario_persona_fisica non valido (valori ammessi: 0, 1): ".$row['beneficiario_persona_fisica'];
+
+            //Importi
+            if($row['importo_impegnato']!=="" && (!preg_match('/^-?[\d.,]+$/',$row['importo_impegnato']) || floatval(str_replace(",",".",str_replace(".","",$row['importo_impegnato'])))<=0))
+                $errors[]="Importo impegnato non valido (deve essere maggiore di 0): ".$row['importo_impegnato'];
+            if($row['importo_erogato']!=="" && (!preg_match('/^-?[\d.,]+$/',$row['importo_erogato']) || floatval(str_replace(",",".",str_replace(".","",$row['importo_erogato'])))<0))
+                $errors[]="Importo erogato non valido (non puo' essere negativo): ".$row['importo_erogato'];
+
+            //Causale effettiva per riga: CSV (estremi+causale valorizzati) prevale, altrimenti prima schermata
+            if($row['revisione_estremi']!=="" && $row['revisione_causale']!=="")
+            {
+                if($row['revisione_tipo']==="") $revTipo=0;
+                elseif(in_array($row['revisione_tipo'],array("0","1"))) $revTipo=intval($row['revisione_tipo']);
+                else { $revTipo=0; $errors[]="revisione_tipo non valido (valori ammessi: 0, 1): ".$row['revisione_tipo']; }
+                $effCausale=array("tipo"=>$revTipo,"estremi"=>$row['revisione_estremi'],"causale"=>$row['revisione_causale']);
+            }
+            else
+            {
+                $effCausale=$screenCausale;
+            }
+            if($effCausale['estremi']==="") $errors[]="Causale di aggiornamento mancante: estremi (da inserire nella prima schermata o nelle colonne revisione_estremi/revisione_causale del file)";
+            elseif(strlen($effCausale['estremi'])>250) $errors[]="Estremi della causale troppo lunghi (max 250 caratteri)";
+            if($effCausale['causale']==="") $errors[]="Causale di aggiornamento mancante: causale (da inserire nella prima schermata o nelle colonne revisione_estremi/revisione_causale del file)";
+            elseif(strlen($effCausale['causale'])>1000) $errors[]="Causale troppo lunga (max 1000 caratteri)";
+            $row['revisione']=$effCausale;
+
+            //Rilevamento invariata: solo righe senza errori e con oggetto caricato
+            $row['stato']="ok";
+            if(sizeof($errors)==0 && $obj instanceof AA_Geco)
+            {
+                $curModalita=$obj->GetModalita(); if(!is_array($curModalita)) $curModalita=array();
+                $curNorma=$obj->GetNorma(); if(!is_array($curNorma)) $curNorma=array();
+                $curResp=$obj->GetResponsabile(); if(!is_array($curResp)) $curResp=array();
+                $curBen=$obj->GetBeneficiario(); if(!is_array($curBen)) $curBen=array();
+                $curTitolo=method_exists($obj,'GetName') ? $obj->GetName() : $obj->GetProp('nome');
+                $curDescr=method_exists($obj,'GetDescr') ? $obj->GetDescr() : $obj->GetProp('descrizione');
+
+                $rowTipo=$row['beneficiario_persona_fisica']==="" ? 0 : intval($row['beneficiario_persona_fisica']);
+                $curTipo=isset($curBen['tipo']) ? intval($curBen['tipo']) : 0;
+                $rowPrivacy=($rowTipo==0) ? 0 : ($row['beneficiario_privacy']==="" ? 0 : intval($row['beneficiario_privacy']));
+                $curPrivacy=($curTipo==0) ? 0 : (isset($curBen['privacy']) ? intval($curBen['privacy']) : 0);
+
+                $invariata=
+                    intval($obj->GetProp('Anno'))===intval($row['anno']) &&
+                    trim((string)$curTitolo)===trim($row['titolo']) &&
+                    trim((string)$curDescr)===trim($row['descrizione']) &&
+                    trim((string)(isset($curResp['nome'])?$curResp['nome']:""))===trim($row['responsabile_nome']) &&
+                    trim((string)(isset($curResp['qualifica'])?$curResp['qualifica']:""))===trim($row['responsabile_qualifica']) &&
+                    trim((string)(isset($curNorma['estremi'])?$curNorma['estremi']:""))===trim($row['norma_estremi']) &&
+                    trim((string)(isset($curNorma['link'])?$curNorma['link']:""))===trim($row['norma_link']) &&
+                    intval(isset($curModalita['tipo'])?$curModalita['tipo']:0)===intval($row['modalita_tipo']) &&
+                    trim((string)(isset($curModalita['link'])?$curModalita['link']:""))===trim($row['modalita_link']) &&
+                    trim((string)(isset($curBen['nome'])?$curBen['nome']:""))===trim($row['beneficiario_nominativo']) &&
+                    trim((string)(isset($curBen['cf'])?$curBen['cf']:""))===trim($row['beneficiario_cf']) &&
+                    trim((string)(isset($curBen['piva'])?$curBen['piva']:""))===trim($row['beneficiario_piva']) &&
+                    $curTipo===$rowTipo &&
+                    $curPrivacy===$rowPrivacy &&
+                    $normNum($obj->GetProp('Importo_impegnato'))===$normNum($row['importo_impegnato']) &&
+                    $normNum($obj->GetProp('Importo_erogato'))===$normNum($row['importo_erogato']) &&
+                    trim((string)$obj->GetProp('Note'))===trim($row['note']);
+
+                if($invariata)
+                {
+                    //Allegati-link solo per le colonne presenti nell'intestazione
+                    $linkTipoMap=array("link_curriculum"=>AA_Geco_Const::AA_GECO_TIPO_ALLEGATO_CURRICULUM,"link_progetto"=>AA_Geco_Const::AA_GECO_TIPO_ALLEGATO_PROGETTO,"link_normativa"=>AA_Geco_Const::AA_GECO_TIPO_ALLEGATO_LINK_NORMA);
+                    $curAllegati=$obj->GetAllegati();
+                    foreach($linkColsPresent as $lc)
+                    {
+                        $curUrls=array();
+                        foreach((array)$curAllegati as $ca)
+                        {
+                            if(is_array($ca) && isset($ca['tipo']) && intval($ca['tipo'])===intval($linkTipoMap[$lc]) && trim((string)(isset($ca['url'])?$ca['url']:""))!=="")
+                                $curUrls[]=trim((string)$ca['url']);
+                        }
+                        sort($curUrls);
+                        if($curUrls!==$parseLinkCell($row[$lc])) { $invariata=false; break; }
+                    }
+                }
+
+                if($invariata) $row['stato']="invariata";
+            }
+
+            $row['errore']=sizeof($errors)>0;
+            if($row['errore']) $row['stato']="errore";
+            $row['errors']=$errors;
+
+            $data[]=$row;
+        }
+
+        AA_SessionVar::Set("GecoUpdateMultiFromCSV_ParsedData",$data,false);
+
+        $task->SetStatus(AA_GenericTask::AA_STATUS_SUCCESS);
+        $task->SetContent("Csv elaborato.",false);
+        $task->SetStatusAction('dlg',array("task"=>"GetGecoUpdateMultiPreviewDlg"),true);
+
+        return true;
+    }
+
+    //Task aggiornamento massivo da csv (fase 3 di 3): applica solo le righe OK
+    public function Task_GecoUpdateMulti($task)
+    {
+        AA_Log::Log(__METHOD__."() - task: ".$task->GetName());
+
+        if(!$this->oUser->HasFlag(AA_Geco_Const::AA_USER_FLAG_GECO))
+        {
+            $task->SetStatus(AA_GenericTask::AA_STATUS_FAILED);
+            $task->SetError("L'utente corrente non ha i permessi per modificare gli elementi",false);
+
+            return false;
+        }
+
+        $data=AA_SessionVar::Get("GecoUpdateMultiFromCSV_ParsedData")->GetValue();
+
+        AA_SessionVar::UnsetVar("GecoUpdateMultiFromCSV_ParsedData");
+
+        if(!is_array($data))
+        {
+            AA_Log::Log(__METHOD__." - dati csv non validi: ".print_r($data,TRUE),100);
+
+            $task->SetStatus(AA_GenericTask::AA_STATUS_FAILED);
+            $task->SetError("Dati CSV non validi",false);
+
+            return false;
+        }
+
+        $count=array("totali"=>0,"aggiornati"=>0,"invariati"=>0,"con_errore"=>0);
+
+        //Definizioni colonne link_* (stesse di Task_GecoAddNewMulti)
+        $linkCols=array(
+            "link_curriculum"=>array("label"=>"Curriculum","tipo"=>AA_Geco_Const::AA_GECO_TIPO_ALLEGATO_CURRICULUM),
+            "link_progetto"=>array("label"=>"Link al progetto","tipo"=>AA_Geco_Const::AA_GECO_TIPO_ALLEGATO_PROGETTO),
+            "link_normativa"=>array("label"=>"Link alla normativa","tipo"=>AA_Geco_Const::AA_GECO_TIPO_ALLEGATO_LINK_NORMA)
+        );
+
+        foreach($data as $cur)
+        {
+            $count['totali']++;
+
+            if(!empty($cur['errore']))
+            {
+                $count['con_errore']++;
+                continue;
+            }
+            if(isset($cur['stato']) && $cur['stato']=="invariata")
+            {
+                $count['invariati']++;
+                continue;
+            }
+
+            //Ricarica e reverifica (difesa in profondita'): solo pubblicate con permessi di scrittura
+            $obj=new AA_Geco(intval($cur['id']),$this->oUser);
+            if(!$obj->IsValid() || ($obj->GetStatus()&AA_Const::AA_STATUS_PUBBLICATA)==0 || ($obj->GetUserCaps($this->oUser) & AA_Const::AA_PERMS_WRITE)==0)
+            {
+                $count['con_errore']++;
+                continue;
+            }
+
+            $newData=array(
+                "Anno"=>trim($cur["anno"]),
+                "nome"=>trim($cur["titolo"]),
+                "descrizione"=>trim($cur["descrizione"]),
+                "Note"=>trim($cur["note"]),
+                "Allegati"=>"",
+                "Importo_impegnato"=>0,
+                "Importo_erogato"=>0
+            );
+            $modalita=array();
+            $norma=array();
+            $beneficiario=array();
+            $responsabile=array();
+
+            //modalita
+            $modalita['tipo']=intVal($cur['modalita_tipo']);
+            $modalita['link']=trim($cur['modalita_link']);
+
+            //norma
+            $norma['estremi']=trim($cur['norma_estremi']);
+            $norma['link']=trim($cur['norma_link']);
+
+            //responsabile
+            $responsabile['nome']=trim($cur['responsabile_nome']);
+            $responsabile['qualifica']=trim($cur['responsabile_qualifica']);
+
+            //beneficiario
+            $beneficiario['nome']=trim($cur['beneficiario_nominativo']);
+            $beneficiario['cf']=trim($cur['beneficiario_cf']);
+            $beneficiario['piva']=trim($cur['beneficiario_piva']);
+            $beneficiario['tipo']=intVal($cur['beneficiario_persona_fisica']);
+            $beneficiario['privacy']=intVal($cur['beneficiario_privacy']);
+
+            //Se il beneficiario non e' una persona fisica disabilita l'oscuramento dei dati personali.
+            if($beneficiario['tipo'] == 0)
+            {
+                $beneficiario['privacy'] = 0;
+            }
+
+            //importi
+            if(!empty($cur["importo_impegnato"])) $newData['Importo_impegnato']=AA_Utils::number_format(floatVal(str_replace(",",".",str_replace(".","",$cur['importo_impegnato']))),2,".");
+            if(!empty($cur["importo_erogato"])) $newData['Importo_erogato']=AA_Utils::number_format(floatVal(str_replace(",",".",str_replace(".","",$cur['importo_erogato']))),2,".");
+
+            //------------------------ allegati (merge, FR-GECO-04) -----------------------------
+            //Allegati-file sempre preservati; per ogni colonna link_* presente nell'intestazione
+            //l'insieme degli allegati-link del tipo viene sostituito con gli URL della cella,
+            //riusando la voce esistente quando l'URL e' gia' presente (niente duplicati).
+            $curAllegati=$obj->GetAllegati();
+            if(!is_array($curAllegati)) $curAllegati=array();
+            $newAllegati=array();
+            foreach($curAllegati as $k=>$ca)
+            {
+                if(is_array($ca) && isset($ca['filehash']) && trim((string)$ca['filehash'])!=="") $newAllegati[$k]=$ca;
+            }
+            $presentCols=isset($cur['link_cols']) && is_array($cur['link_cols']) ? $cur['link_cols'] : array();
+            foreach($linkCols as $colName=>$colDef)
+            {
+                if(!in_array($colName,$presentCols))
+                {
+                    //Colonna assente: allegati-link del tipo invariati
+                    foreach($curAllegati as $k=>$ca)
+                    {
+                        if(is_array($ca) && isset($ca['tipo']) && intval($ca['tipo'])===intval($colDef['tipo']) && (!isset($ca['filehash']) || trim((string)$ca['filehash'])=="")) $newAllegati[$k]=$ca;
+                    }
+                    continue;
+                }
+                $seenUrls=array();
+                foreach(explode(" ; ",(string)$cur[$colName]) as $oneUrl)
+                {
+                    $oneUrl=trim($oneUrl);
+                    if($oneUrl=="" || isset($seenUrls[$oneUrl])) continue;
+                    $seenUrls[$oneUrl]=true;
+                    //Merge: riusa la voce esistente con lo stesso URL e tipo
+                    $reused=false;
+                    foreach($curAllegati as $k=>$ca)
+                    {
+                        if(is_array($ca) && isset($ca['tipo']) && intval($ca['tipo'])===intval($colDef['tipo']) && trim((string)(isset($ca['url'])?$ca['url']:""))===$oneUrl && (!isset($ca['filehash']) || trim((string)$ca['filehash'])==""))
+                        {
+                            $newAllegati[$k]=$ca;
+                            $reused=true;
+                            break;
+                        }
+                    }
+                    if(!$reused)
+                    {
+                        $newAllegati[uniqid()]=array(
+                            "descrizione"=>$colDef["label"],
+                            "tipo"=>$colDef["tipo"],
+                            "url"=>$oneUrl,
+                            "filehash"=>""
+                        );
+                    }
+                }
+            }
+            if(sizeof($newAllegati)>0)
+            {
+                $newData['Allegati']=json_encode($newAllegati);
+            }
+            //----------------------------------------------------------------------
+
+            //Causale: accodo a Revisione come nella modifica manuale su scheda pubblicata
+            $revisione=$obj->GetRevisione();
+            if(!is_array($revisione)) $revisione=array();
+            $rev=isset($cur['revisione']) && is_array($cur['revisione']) ? $cur['revisione'] : array("tipo"=>0,"estremi"=>"","causale"=>"");
+            $revisione[uniqid()]=array("data"=>date("Y-m-d"),"tipo"=>intval(isset($rev['tipo'])?$rev['tipo']:0),"estremi"=>isset($rev['estremi'])?$rev['estremi']:"","causale"=>isset($rev['causale'])?$rev['causale']:"");
+            $newData['Revisione']=json_encode($revisione);
+
+            $newData['Modalita']=json_encode($modalita);
+            $newData['Norma']=json_encode($norma);
+            $newData['Beneficiario']=json_encode($beneficiario);
+            $newData['Responsabile']=json_encode($responsabile);
+
+            $obj->Parse($newData);
+            if(!$obj->Update($this->oUser,true,"Aggiornamento massivo da CSV"))
+            {
+                AA_Log::Log(__METHOD__." - errore aggiornamento scheda id ".$cur['id']." (riga ".$cur['linea'].")",100);
+                $count['con_errore']++;
+                continue;
+            }
+
+            $count['aggiornati']++;
+        }
+
+        AA_SessionVar::Set("GecoUpdateMultiResult",$count,false);
+
+        $task->SetStatus(AA_GenericTask::AA_STATUS_SUCCESS);
+        $task->SetContent("Schede aggiornate con successo",false);
+        $task->SetStatusAction('dlg',array("task"=>"GetGecoUpdateMultiResultDlg"),true);
+
+        return true;
+    }
+
+    //Task riepilogo aggiornamento massivo da csv (fase 3 di 3)
+    public function Task_GetGecoUpdateMultiResultDlg($task)
+    {
+        if(!$this->oUser->HasFlag(AA_Geco_Const::AA_USER_FLAG_GECO))
+        {
+            $task->SetStatus(AA_GenericTask::AA_STATUS_FAILED);
+            $task->SetError("L'utente corrente non ha i permessi per modificare gli elementi.",false);
+            return false;
+        }
+        else
+        {
+            $task->SetStatus(AA_GenericTask::AA_STATUS_SUCCESS);
+            $task->SetContent($this->Template_GetGecoUpdateMultiResultDlg(),true);
+            return true;
+        }
     }
 
     //Task report errori importazione multipla
