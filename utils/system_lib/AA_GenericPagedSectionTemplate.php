@@ -349,6 +349,28 @@ class AA_GenericPagedSectionTemplate
                     $toolbar_spacer = true;
                 }
 
+                //Aggiornamento elementi da csv (massivo)
+                if ($this->enableUpdateMulti && $this->updateMultiDlgTask != "") {
+                    if ($toolbar_spacer) $toolbar->addElement(new AA_JSON_Template_Generic("", array("view" => "spacer", "width" => 10)));
+                    $toolbar_spacer = true;
+
+                    $updateMultiClickAction = "try{module=AA_MainApp.getModule('" . $this->module . "'); if(module.isValid()){module.dlg({task:'" . $this->updateMultiDlgTask . "',module:'" . $this->module . "'})}}catch(msg){console.error(msg)}";
+
+                    $updatemulti_btn = new AA_JSON_Template_Generic($this->id . "_UpdateMulti_btn", array(
+                        "view" => "button",
+                        "align" => "right",
+                        "type" => "icon",
+                        "icon" => "mdi mdi-pencil-box-multiple",
+                        "label" => "Aggiorna da CSV",
+                        "width" => 190,
+                        "tooltip" => "Aggiornamento massivo da file CSV",
+                        "click" => $updateMultiClickAction
+                    ));
+
+                    $toolbar->addElement($updatemulti_btn);
+                    $toolbar_spacer = true;
+                }
+
                 if ($this->detailView) {
                     if ($toolbar_spacer) $toolbar->addElement(new AA_JSON_Template_Generic("", array("view" => "spacer", "width" => 10)));
                     $toolbar_spacer = true;
@@ -668,6 +690,20 @@ class AA_GenericPagedSectionTemplate
     public function SetAddNewMultiDlgTask($task = "")
     {
         $this->addNewMultiDlgTask = $task;
+    }
+    #----------------------------
+
+    //Gestione aggiornamento multiplo (da csv)
+    protected $enableUpdateMulti = false;
+    public function EnableUpdateMulti($bVal = true)
+    {
+        $this->enableUpdateMulti = $bVal;
+    }
+
+    protected $updateMultiDlgTask = "";
+    public function SetUpdateMultiDlgTask($task = "")
+    {
+        $this->updateMultiDlgTask = $task;
     }
     #----------------------------
 
