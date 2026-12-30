@@ -1570,8 +1570,8 @@ Class AA_GecoModule extends AA_GenericModule
         $wnd->SetLabelAlign("right");
         $wnd->SetLabelWidth(120);
 
-        $wnd->SetWidth(720);
-        $wnd->SetHeight(640);
+        $wnd->SetWidth(1511); //proporzione 16:9 con l'altezza (850 * 16/9)
+        $wnd->SetHeight(850);
         $wnd->SetBottomPadding(36);
         $wnd->EnableValidation();
 
@@ -1580,8 +1580,8 @@ Class AA_GecoModule extends AA_GenericModule
         $descr.="<li>la codifica dei caratteri deve essere in formato UTF-8 (è accettato anche ISO-8859-1);</li>";
         $descr.="<li>il carattere \"|\" (pipe) deve essere utilizzato come separatore dei campi;</li>";
         $descr.="<li>ogni riga identifica la scheda da aggiornare con la colonna <b>id</b> (come nel file generato dalla funzione di esportazione in csv); vengono aggiornate solo le schede <b>pubblicate</b>;</li>";
-        $descr.="<li>i campi obbligatori nell'intestazione sono: <b>id</b>, <b>anno</b>, <b>titolo</b> (o <b>nome</b>), <b>descrizione</b>, <b>responsabile_nome</b>, <b>responsabile_qualifica</b>, <b>norma_estremi</b>, <b>norma_link</b>, <b>modalita_tipo</b>, <b>modalita_link</b>, <b>beneficiario_nominativo</b>, <b>beneficiario_cf</b>, <b>importo_impegnato</b>, <b>importo_erogato</b>; gli altri campi (beneficiario_piva, beneficiario_persona_fisica, beneficiario_privacy, link_curriculum, link_progetto, link_normativa, note) sono opzionali; le colonne di sistema aggiornamento, stato e struttura sono ignorate;</li>";
-        $descr.="<li>la causale di aggiornamento puo' essere indicata anche nel file con le colonne opzionali <b>revisione_tipo</b>, <b>revisione_estremi</b>, <b>revisione_causale</b>: se nella riga sono valorizzati sia gli estremi sia la causale, prevalgono quelli del file; in caso contrario si utilizzano quelli inseriti qui sotto.</li>";
+        $descr.="<li>i campi obbligatori nell'intestazione sono due: <b>id</b> (identificativo della scheda da aggiornare) e <b>almeno un campo da aggiornare</b> tra: <b>anno</b>, <b>titolo</b> (o <b>nome</b>), <b>descrizione</b>, <b>responsabile_nome</b>, <b>responsabile_qualifica</b>, <b>norma_estremi</b>, <b>norma_link</b>, <b>modalita_tipo</b>, <b>modalita_link</b>, <b>beneficiario_nominativo</b>, <b>beneficiario_cf</b>, <b>beneficiario_piva</b>, <b>beneficiario_persona_fisica</b>, <b>beneficiario_privacy</b>, <b>importo_impegnato</b>, <b>importo_erogato</b>, <b>link_curriculum</b>, <b>link_progetto</b>, <b>link_normativa</b>, <b>note</b>. Le colonne assenti lasciano invariati i corrispondenti campi delle schede; anche le celle vuote di una colonna presente lasciano invariato il campo (eccetto le colonne <b>link_*</b>: se la colonna e' presente, l'insieme dei link del tipo viene sostituito con gli URL della cella, cella vuota = nessun link di quel tipo); le colonne di sistema aggiornamento, stato e struttura sono ignorate;</li>";
+        $descr.="<li>la causale di aggiornamento puo' essere indicata anche nel file con le colonne opzionali <b>revisione_tipo</b>, <b>revisione_estremi</b>, <b>revisione_causale</b>: se nella riga e' valorizzata la causale (<b>revisione_causale</b>), prevalgono i dati del file (flag <b>revisione_tipo</b> assente o vuoto = modifica non sostanziale); in caso contrario si utilizzano quelli inseriti nel box <b>Causale di default</b> qui sotto. Gli <b>estremi</b> vanno valorizzati solo se la modifica e' sostanziale (flag <b>revisione_tipo</b> / Modifica sostanziale abilitato): estremi presenti con flag disabilitato, o assenti con flag abilitato, rendono la riga non importabile.</li>";
         $descr.="</ul>";
         $descr.="<p>Per un riferimento completo sull'utilizzo di questa funzionalità, consultare la <a href='".$platform->GetModulePathURL($this->GetId())."/docs/guida_import_geco.pdf' target='_blank'>guida all'importazione da file CSV (PDF)</a>.</p>";
         $descr.="<hr/>";
@@ -1594,13 +1594,20 @@ Class AA_GecoModule extends AA_GenericModule
 
         $wnd->AddGenericObject(new AA_JSON_Template_Generic("",array("height"=>20)));
 
-        //Causale di aggiornamento: stessa struttura della modifica manuale su scheda pubblicata
-        //Non required lato form: la validazione avviene in anteprima per riga (fallback causale CSV)
-        $wnd->AddCheckBoxField("Revisione_tipo"," ", array("bottomPadding"=>32,"labelWidth"=>80, "gravity"=>1, "labelRight"=>"<b>Modifica sostanziale</b>","bottomLabel"=>"*Abilita se la modifica e' di tipo sostanziale."));
+        //Causale di default: stessa struttura della modifica manuale su scheda pubblicata
+        //(Template_GetGecoRevisionDlg), raggruppata in un fieldBox. Il campo Causale e' required
+        //lato form; la validazione per-riga (fallback causale CSV) avviene comunque in anteprima.
+        //Il campo Estremi
+        //e' visibile solo se la modifica e' sostanziale (relatedView/relatedAction come nel dialogo manuale).
+        $section=new AA_FieldSet($id."_CausaleDefault","Causale di default");
 
-        $wnd->AddTextField("Revisione_estremi","Estremi",array("gravity"=>1,"labelWidth"=>80,"bottomPadding"=>32, "bottomLabel"=>"*Inserisci il numero e la data del documento di modifica (max 250 caratteri). Se valorizzati nel file csv (revisione_estremi), quelli del file prevalgono per riga.", "placeholder"=>"es. prot.n. 123 del 2024-06-01..."));
+        $section->AddCheckBoxField("Revisione_tipo"," ", array("bottomPadding"=>32,"labelWidth"=>80, "gravity"=>1, "labelRight"=>"<b>Modifica sostanziale</b>","bottomLabel"=>"*Abilita se la modifica e' di tipo sostanziale.","relatedView"=>$id."_CausaleDefault_Field_Revisione_estremi", "relatedAction"=>"show"));
 
-        $wnd->AddTextareaField("Revisione_causale","Causale",array("gravity"=>1,"labelWidth"=>80,"bottomPadding"=>32, "bottomLabel"=>"*Inserisci una breve descrizione dei motivi della modifica (max 1000 caratteri). Se valorizzata nel file csv (revisione_causale), quella del file prevale per riga.", "placeholder"=>"..."));
+        $section->AddTextField("Revisione_estremi","Estremi",array("gravity"=>1,"labelWidth"=>80,"bottomPadding"=>32, "bottomLabel"=>"*Inserisci il numero e la data del documento di modifica (max 250 caratteri). Se valorizzati nel file csv (revisione_estremi), quelli del file prevalgono per riga.", "placeholder"=>"es. prot.n. 123 del 2024-06-01..."));
+
+        $section->AddTextareaField("Revisione_causale","Causale",array("required"=>true,"gravity"=>1,"labelWidth"=>80,"bottomPadding"=>32, "bottomLabel"=>"*Inserisci una breve descrizione dei motivi della modifica (max 1000 caratteri). Se valorizzata nel file csv (revisione_causale), quella del file prevale per riga.", "placeholder"=>"..."));
+
+        $wnd->AddGenericObject($section);
 
         $wnd->EnableCloseWndOnSuccessfulSave();
 
@@ -1762,7 +1769,7 @@ Class AA_GecoModule extends AA_GenericModule
         {
             AA_Log::Log(__METHOD__." - dati result non validi: ".print_r($data,TRUE),100);
             $desc="Non sono stati trovati i risultati di aggiornamento da csv.";
-            $wnd->AddView(new AA_JSON_Template_Template("",array("type"=>"clean","autoheight"=>true,"template"=>$desc)));
+            $wnd->AddView(new AA_JSON_Template_Template("",array("type"=>"clean","height"=>100,"template"=>$desc)));
 
             return $wnd;
         }
@@ -1782,7 +1789,7 @@ Class AA_GecoModule extends AA_GenericModule
             $desc.="<p><b>".$con_errore." righe con errori</b> non sono state applicate: verificare i dettagli nella fase di anteprima e correggere il file csv prima di un nuovo caricamento.</p>";
         }
 
-        $wnd->AddView(new AA_JSON_Template_Template("",array("type"=>"clean","autoheight"=>true,"template"=>$desc)));
+        $wnd->AddView(new AA_JSON_Template_Template("",array("type"=>"clean","height"=>100,"template"=>$desc)));
 
         return $wnd;
     }
@@ -5170,22 +5177,39 @@ Class AA_GecoModule extends AA_GenericModule
         //FR-GECO-02 - alias titolo/nome: l'export app emette la colonna base "nome" (ToCsv), i file legacy usano "titolo"
         if(!isset($colIndex['titolo']) && isset($colIndex['nome'])) $colIndex['titolo']=$colIndex['nome'];
 
-        //Campi obbligatori nell'intestazione: id + i 13 di FR-GECO-03 (le colonne di sistema aggiornamento/stato/struttura sono ignorate)
-        $required=array("id","anno","titolo","descrizione","responsabile_nome","responsabile_qualifica","norma_estremi","norma_link","modalita_tipo","modalita_link","beneficiario_nominativo","beneficiario_cf","importo_impegnato","importo_erogato");
+        //Campi aggiornabili (tutti i campi canonici escluso id e le colonne causale revisione_*).
+        //Obbligatori nell'intestazione: solo id + almeno un campo aggiornabile; le colonne assenti
+        //lasciano invariati i corrispondenti campi delle schede (le colonne di sistema
+        //aggiornamento/stato/struttura sono ignorate).
+        $updatable=array_diff($fields,array("id","revisione_tipo","revisione_estremi","revisione_causale"));
 
-        //Fail up-front se l'intestazione non contiene i campi obbligatori
-        $missing=array();
-        foreach($required as $req)
+        if(!isset($colIndex['id']))
         {
-            if(!isset($colIndex[$req])) $missing[]=$req;
-        }
-        if(sizeof($missing)>0)
-        {
-            AA_Log::Log(__METHOD__." - header non conforme, campi mancanti: ".implode(", ",$missing),100);
+            AA_Log::Log(__METHOD__." - header non conforme: manca la colonna id",100);
 
             $task->SetStatus(AA_GenericTask::AA_STATUS_FAILED);
-            $task->SetError("File non conforme: mancano i campi obbligatori (".implode(", ",$missing).") nell'intestazione. Verificare che il file csv sia strutturato correttamente e riprovare",false);
+            $task->SetError("File non conforme: manca il campo obbligatorio (id) nell'intestazione. Verificare che il file csv sia strutturato correttamente e riprovare",false);
             return false;
+        }
+        $hasUpdatable=false;
+        foreach($updatable as $upd)
+        {
+            if(isset($colIndex[$upd])) { $hasUpdatable=true; break; }
+        }
+        if(!$hasUpdatable)
+        {
+            AA_Log::Log(__METHOD__." - header non conforme: nessun campo aggiornabile",100);
+
+            $task->SetStatus(AA_GenericTask::AA_STATUS_FAILED);
+            $task->SetError("File non conforme: oltre a id e' necessario almeno un campo da aggiornare nell'intestazione. Verificare che il file csv sia strutturato correttamente e riprovare",false);
+            return false;
+        }
+
+        //Colonne presenti nell'intestazione (per l'applicazione parziale in Task_GecoUpdateMulti)
+        $colsPresent=array();
+        foreach($fields as $f)
+        {
+            if(isset($colIndex[$f])) $colsPresent[]=$f;
         }
 
         //Colonne link_* presenti nell'intestazione (le assenti lasciano invariati gli allegati-link del tipo)
@@ -5230,6 +5254,7 @@ Class AA_GecoModule extends AA_GenericModule
                 if(in_array($name,$fields) && isset($vals[$idx])) $row[$name]=trim((string)$vals[$idx]);
             }
             $row['link_cols']=$linkColsPresent;
+            $row['cols_present']=$colsPresent;
 
             //Controlli per riga: un errore per campo (FR-GECO-04)
             $errors=array();
@@ -5269,11 +5294,8 @@ Class AA_GecoModule extends AA_GenericModule
                 }
             }
 
-            //Obbligatori mancanti (escluso id, gia' gestito sopra)
-            foreach(array_slice($required,1) as $req)
-            {
-                if($row[$req]==="") $errors[]="Campo obbligatorio mancante: ".$req;
-            }
+            //Aggiornamento parziale: le colonne assenti (e le celle vuote) lasciano invariati i campi;
+            //le validazioni qui sotto si applicano solo ai valori valorizzati.
 
             //Anno
             if($row['anno']!="" && (!is_numeric($row['anno']) || intval($row['anno']) < 2020))
@@ -5293,31 +5315,20 @@ Class AA_GecoModule extends AA_GenericModule
             if($row['beneficiario_persona_fisica']!=="" && !in_array($row['beneficiario_persona_fisica'],array("0","1")))
                 $errors[]="beneficiario_persona_fisica non valido (valori ammessi: 0, 1): ".$row['beneficiario_persona_fisica'];
 
-            //Importi
-            if($row['importo_impegnato']!=="" && (!preg_match('/^-?[\d.,]+$/',$row['importo_impegnato']) || floatval(str_replace(",",".",str_replace(".","",$row['importo_impegnato'])))<=0))
+            //Importi: parse senza ambiguità tra formato italiano (1.234,56) e decimale con punto (1234.56)
+            $parseNum=function($v){
+                $s=trim((string)$v);
+                if(strpos($s,",")!==false) return floatval(str_replace(",",".",str_replace(".","",$s)));
+                return floatval($s);
+            };
+            if($row['importo_impegnato']!=="" && (!preg_match('/^-?[\d.,]+$/',$row['importo_impegnato']) || $parseNum($row['importo_impegnato'])<=0))
                 $errors[]="Importo impegnato non valido (deve essere maggiore di 0): ".$row['importo_impegnato'];
-            if($row['importo_erogato']!=="" && (!preg_match('/^-?[\d.,]+$/',$row['importo_erogato']) || floatval(str_replace(",",".",str_replace(".","",$row['importo_erogato'])))<0))
+            if($row['importo_erogato']!=="" && (!preg_match('/^-?[\d.,]+$/',$row['importo_erogato']) || $parseNum($row['importo_erogato'])<0))
                 $errors[]="Importo erogato non valido (non puo' essere negativo): ".$row['importo_erogato'];
 
-            //Causale effettiva per riga: CSV (estremi+causale valorizzati) prevale, altrimenti prima schermata
-            if($row['revisione_estremi']!=="" && $row['revisione_causale']!=="")
-            {
-                if($row['revisione_tipo']==="") $revTipo=0;
-                elseif(in_array($row['revisione_tipo'],array("0","1"))) $revTipo=intval($row['revisione_tipo']);
-                else { $revTipo=0; $errors[]="revisione_tipo non valido (valori ammessi: 0, 1): ".$row['revisione_tipo']; }
-                $effCausale=array("tipo"=>$revTipo,"estremi"=>$row['revisione_estremi'],"causale"=>$row['revisione_causale']);
-            }
-            else
-            {
-                $effCausale=$screenCausale;
-            }
-            if($effCausale['estremi']==="") $errors[]="Causale di aggiornamento mancante: estremi (da inserire nella prima schermata o nelle colonne revisione_estremi/revisione_causale del file)";
-            elseif(strlen($effCausale['estremi'])>250) $errors[]="Estremi della causale troppo lunghi (max 250 caratteri)";
-            if($effCausale['causale']==="") $errors[]="Causale di aggiornamento mancante: causale (da inserire nella prima schermata o nelle colonne revisione_estremi/revisione_causale del file)";
-            elseif(strlen($effCausale['causale'])>1000) $errors[]="Causale troppo lunga (max 1000 caratteri)";
-            $row['revisione']=$effCausale;
-
-            //Rilevamento invariata: solo righe senza errori e con oggetto caricato
+            //Aggiornamento parziale: rilevamento modifiche confrontando solo i campi forniti
+            //(colonna presente e cella valorizzata; per le colonne link_* la presenza della colonna).
+            //Solo righe senza errori e con oggetto caricato.
             $row['stato']="ok";
             if(sizeof($errors)==0 && $obj instanceof AA_Geco)
             {
@@ -5328,31 +5339,32 @@ Class AA_GecoModule extends AA_GenericModule
                 $curTitolo=method_exists($obj,'GetName') ? $obj->GetName() : $obj->GetProp('nome');
                 $curDescr=method_exists($obj,'GetDescr') ? $obj->GetDescr() : $obj->GetProp('descrizione');
 
-                $rowTipo=$row['beneficiario_persona_fisica']==="" ? 0 : intval($row['beneficiario_persona_fisica']);
+                $provided=function($f) use ($row,$colsPresent){ return in_array($f,$colsPresent) && trim((string)$row[$f])!==""; };
+
+                $hasChanges=false;
+                if($provided('anno') && intval($obj->GetProp('Anno'))!==intval($row['anno'])) $hasChanges=true;
+                if($provided('titolo') && trim((string)$curTitolo)!==trim($row['titolo'])) $hasChanges=true;
+                if($provided('descrizione') && trim((string)$curDescr)!==trim($row['descrizione'])) $hasChanges=true;
+                if($provided('note') && trim((string)$obj->GetProp('Note'))!==trim($row['note'])) $hasChanges=true;
+                if($provided('responsabile_nome') && trim((string)(isset($curResp['nome'])?$curResp['nome']:""))!==trim($row['responsabile_nome'])) $hasChanges=true;
+                if($provided('responsabile_qualifica') && trim((string)(isset($curResp['qualifica'])?$curResp['qualifica']:""))!==trim($row['responsabile_qualifica'])) $hasChanges=true;
+                if($provided('norma_estremi') && trim((string)(isset($curNorma['estremi'])?$curNorma['estremi']:""))!==trim($row['norma_estremi'])) $hasChanges=true;
+                if($provided('norma_link') && trim((string)(isset($curNorma['link'])?$curNorma['link']:""))!==trim($row['norma_link'])) $hasChanges=true;
+                if($provided('modalita_tipo') && intval(isset($curModalita['tipo'])?$curModalita['tipo']:0)!==intval($row['modalita_tipo'])) $hasChanges=true;
+                if($provided('modalita_link') && trim((string)(isset($curModalita['link'])?$curModalita['link']:""))!==trim($row['modalita_link'])) $hasChanges=true;
+                if($provided('beneficiario_nominativo') && trim((string)(isset($curBen['nome'])?$curBen['nome']:""))!==trim($row['beneficiario_nominativo'])) $hasChanges=true;
+                if($provided('beneficiario_cf') && trim((string)(isset($curBen['cf'])?$curBen['cf']:""))!==trim($row['beneficiario_cf'])) $hasChanges=true;
+                if($provided('beneficiario_piva') && trim((string)(isset($curBen['piva'])?$curBen['piva']:""))!==trim($row['beneficiario_piva'])) $hasChanges=true;
+                //tipo/privacy: la privacy e' significativa solo per persona fisica (tipo=1)
                 $curTipo=isset($curBen['tipo']) ? intval($curBen['tipo']) : 0;
-                $rowPrivacy=($rowTipo==0) ? 0 : ($row['beneficiario_privacy']==="" ? 0 : intval($row['beneficiario_privacy']));
-                $curPrivacy=($curTipo==0) ? 0 : (isset($curBen['privacy']) ? intval($curBen['privacy']) : 0);
+                $curPrivacyRaw=isset($curBen['privacy']) ? intval($curBen['privacy']) : 0;
+                $newTipo=$provided('beneficiario_persona_fisica') ? intval($row['beneficiario_persona_fisica']) : $curTipo;
+                $newPrivacy=($newTipo==0) ? 0 : ($provided('beneficiario_privacy') ? intval($row['beneficiario_privacy']) : (($curTipo==1) ? $curPrivacyRaw : 0));
+                if($newTipo!==$curTipo || $newPrivacy!==(($curTipo==1) ? $curPrivacyRaw : 0)) $hasChanges=true;
+                if($provided('importo_impegnato') && $normNum($obj->GetProp('Importo_impegnato'))!==$normNum($row['importo_impegnato'])) $hasChanges=true;
+                if($provided('importo_erogato') && $normNum($obj->GetProp('Importo_erogato'))!==$normNum($row['importo_erogato'])) $hasChanges=true;
 
-                $invariata=
-                    intval($obj->GetProp('Anno'))===intval($row['anno']) &&
-                    trim((string)$curTitolo)===trim($row['titolo']) &&
-                    trim((string)$curDescr)===trim($row['descrizione']) &&
-                    trim((string)(isset($curResp['nome'])?$curResp['nome']:""))===trim($row['responsabile_nome']) &&
-                    trim((string)(isset($curResp['qualifica'])?$curResp['qualifica']:""))===trim($row['responsabile_qualifica']) &&
-                    trim((string)(isset($curNorma['estremi'])?$curNorma['estremi']:""))===trim($row['norma_estremi']) &&
-                    trim((string)(isset($curNorma['link'])?$curNorma['link']:""))===trim($row['norma_link']) &&
-                    intval(isset($curModalita['tipo'])?$curModalita['tipo']:0)===intval($row['modalita_tipo']) &&
-                    trim((string)(isset($curModalita['link'])?$curModalita['link']:""))===trim($row['modalita_link']) &&
-                    trim((string)(isset($curBen['nome'])?$curBen['nome']:""))===trim($row['beneficiario_nominativo']) &&
-                    trim((string)(isset($curBen['cf'])?$curBen['cf']:""))===trim($row['beneficiario_cf']) &&
-                    trim((string)(isset($curBen['piva'])?$curBen['piva']:""))===trim($row['beneficiario_piva']) &&
-                    $curTipo===$rowTipo &&
-                    $curPrivacy===$rowPrivacy &&
-                    $normNum($obj->GetProp('Importo_impegnato'))===$normNum($row['importo_impegnato']) &&
-                    $normNum($obj->GetProp('Importo_erogato'))===$normNum($row['importo_erogato']) &&
-                    trim((string)$obj->GetProp('Note'))===trim($row['note']);
-
-                if($invariata)
+                if(!$hasChanges)
                 {
                     //Allegati-link solo per le colonne presenti nell'intestazione
                     $linkTipoMap=array("link_curriculum"=>AA_Geco_Const::AA_GECO_TIPO_ALLEGATO_CURRICULUM,"link_progetto"=>AA_Geco_Const::AA_GECO_TIPO_ALLEGATO_PROGETTO,"link_normativa"=>AA_Geco_Const::AA_GECO_TIPO_ALLEGATO_LINK_NORMA);
@@ -5366,11 +5378,39 @@ Class AA_GecoModule extends AA_GenericModule
                                 $curUrls[]=trim((string)$ca['url']);
                         }
                         sort($curUrls);
-                        if($curUrls!==$parseLinkCell($row[$lc])) { $invariata=false; break; }
+                        if($curUrls!==$parseLinkCell($row[$lc])) { $hasChanges=true; break; }
                     }
                 }
 
-                if($invariata) $row['stato']="invariata";
+                if(!$hasChanges) $row['stato']="invariata";
+            }
+
+            //Causale effettiva per riga: richiesta solo se la riga verra' davvero aggiornata.
+            //Se nel file e' valorizzata la causale (revisione_causale) prevalgono i dati del CSV
+            //(flag revisione_tipo assente/vuoto = 0 non sostanziale; estremi richiesti solo se tipo=1),
+            //altrimenti si usano quelli della prima schermata.
+            if($row['stato']!=="invariata")
+            {
+                if($row['revisione_causale']!=="")
+                {
+                    if($row['revisione_tipo']==="") $revTipo=0;
+                    elseif(in_array($row['revisione_tipo'],array("0","1"))) $revTipo=intval($row['revisione_tipo']);
+                    else { $revTipo=0; $errors[]="revisione_tipo non valido (valori ammessi: 0, 1): ".$row['revisione_tipo']; }
+                    $effCausale=array("tipo"=>$revTipo,"estremi"=>$row['revisione_estremi'],"causale"=>$row['revisione_causale']);
+                }
+                else
+                {
+                    $effCausale=$screenCausale;
+                }
+                //Coerenza flag/estremi: gli estremi sono ammessi e richiesti solo se la modifica
+                //e' sostanziale (tipo=1). Con flag disabilitato (tipo=0) gli estremi devono essere
+                //vuoti e non sono richiesti: serve solo la causale.
+                if(intval($effCausale['tipo'])===0 && $effCausale['estremi']!=="") $errors[]="Discrepanza causale: estremi valorizzati ma modifica non sostanziale (abilitare il flag revisione_tipo / Modifica sostanziale oppure rimuovere gli estremi)";
+                elseif(intval($effCausale['tipo'])===1 && $effCausale['estremi']==="") $errors[]="Causale di aggiornamento mancante: estremi (da inserire nella prima schermata o nelle colonne revisione_estremi/revisione_causale del file)";
+                elseif($effCausale['estremi']!=="" && strlen($effCausale['estremi'])>250) $errors[]="Estremi della causale troppo lunghi (max 250 caratteri)";
+                if($effCausale['causale']==="") $errors[]="Causale di aggiornamento mancante: causale (da inserire nella prima schermata o nelle colonne revisione_estremi/revisione_causale del file)";
+                elseif(strlen($effCausale['causale'])>1000) $errors[]="Causale troppo lunga (max 1000 caratteri)";
+                $row['revisione']=$effCausale;
             }
 
             $row['errore']=sizeof($errors)>0;
@@ -5448,48 +5488,68 @@ Class AA_GecoModule extends AA_GenericModule
                 continue;
             }
 
+            //Aggiornamento parziale: si parte dai valori correnti e si sovrascrivono solo i campi
+            //forniti (colonna presente nell'intestazione e cella valorizzata).
+            $colsPresent=isset($cur['cols_present']) && is_array($cur['cols_present']) ? $cur['cols_present'] : array();
+            $provided=function($f) use ($cur,$colsPresent){ return in_array($f,$colsPresent) && trim((string)(isset($cur[$f])?$cur[$f]:""))!==""; };
+
+            $curModalita=$obj->GetModalita(); if(!is_array($curModalita)) $curModalita=array();
+            $curNorma=$obj->GetNorma(); if(!is_array($curNorma)) $curNorma=array();
+            $curResp=$obj->GetResponsabile(); if(!is_array($curResp)) $curResp=array();
+            $curBen=$obj->GetBeneficiario(); if(!is_array($curBen)) $curBen=array();
+
             $newData=array(
-                "Anno"=>trim($cur["anno"]),
-                "nome"=>trim($cur["titolo"]),
-                "descrizione"=>trim($cur["descrizione"]),
-                "Note"=>trim($cur["note"]),
+                "Anno"=>$obj->GetProp('Anno'),
+                "nome"=>method_exists($obj,'GetName') ? $obj->GetName() : $obj->GetProp('nome'),
+                "descrizione"=>method_exists($obj,'GetDescr') ? $obj->GetDescr() : $obj->GetProp('descrizione'),
+                "Note"=>$obj->GetProp('Note'),
                 "Allegati"=>"",
-                "Importo_impegnato"=>0,
-                "Importo_erogato"=>0
+                "Importo_impegnato"=>$obj->GetProp('Importo_impegnato'),
+                "Importo_erogato"=>$obj->GetProp('Importo_erogato')
             );
-            $modalita=array();
-            $norma=array();
-            $beneficiario=array();
-            $responsabile=array();
+            if($provided('anno')) $newData['Anno']=trim($cur['anno']);
+            if($provided('titolo')) $newData['nome']=trim($cur['titolo']);
+            if($provided('descrizione')) $newData['descrizione']=trim($cur['descrizione']);
+            if($provided('note')) $newData['Note']=trim($cur['note']);
 
-            //modalita
-            $modalita['tipo']=intVal($cur['modalita_tipo']);
-            $modalita['link']=trim($cur['modalita_link']);
+            //modalita (merge sul valore corrente)
+            $modalita=$curModalita;
+            if($provided('modalita_tipo')) $modalita['tipo']=intVal($cur['modalita_tipo']);
+            if($provided('modalita_link')) $modalita['link']=trim($cur['modalita_link']);
 
-            //norma
-            $norma['estremi']=trim($cur['norma_estremi']);
-            $norma['link']=trim($cur['norma_link']);
+            //norma (merge sul valore corrente)
+            $norma=$curNorma;
+            if($provided('norma_estremi')) $norma['estremi']=trim($cur['norma_estremi']);
+            if($provided('norma_link')) $norma['link']=trim($cur['norma_link']);
 
-            //responsabile
-            $responsabile['nome']=trim($cur['responsabile_nome']);
-            $responsabile['qualifica']=trim($cur['responsabile_qualifica']);
+            //responsabile (merge sul valore corrente)
+            $responsabile=$curResp;
+            if($provided('responsabile_nome')) $responsabile['nome']=trim($cur['responsabile_nome']);
+            if($provided('responsabile_qualifica')) $responsabile['qualifica']=trim($cur['responsabile_qualifica']);
 
-            //beneficiario
-            $beneficiario['nome']=trim($cur['beneficiario_nominativo']);
-            $beneficiario['cf']=trim($cur['beneficiario_cf']);
-            $beneficiario['piva']=trim($cur['beneficiario_piva']);
-            $beneficiario['tipo']=intVal($cur['beneficiario_persona_fisica']);
-            $beneficiario['privacy']=intVal($cur['beneficiario_privacy']);
+            //beneficiario (merge sul valore corrente)
+            $beneficiario=$curBen;
+            if($provided('beneficiario_nominativo')) $beneficiario['nome']=trim($cur['beneficiario_nominativo']);
+            if($provided('beneficiario_cf')) $beneficiario['cf']=trim($cur['beneficiario_cf']);
+            if($provided('beneficiario_piva')) $beneficiario['piva']=trim($cur['beneficiario_piva']);
+            if($provided('beneficiario_persona_fisica')) $beneficiario['tipo']=intVal($cur['beneficiario_persona_fisica']);
+            if(!isset($beneficiario['tipo'])) $beneficiario['tipo']=0;
+            if($provided('beneficiario_privacy') && intval($beneficiario['tipo'])==1) $beneficiario['privacy']=intVal($cur['beneficiario_privacy']);
 
             //Se il beneficiario non e' una persona fisica disabilita l'oscuramento dei dati personali.
-            if($beneficiario['tipo'] == 0)
+            if(intval($beneficiario['tipo']) == 0)
             {
                 $beneficiario['privacy'] = 0;
             }
 
-            //importi
-            if(!empty($cur["importo_impegnato"])) $newData['Importo_impegnato']=AA_Utils::number_format(floatVal(str_replace(",",".",str_replace(".","",$cur['importo_impegnato']))),2,".");
-            if(!empty($cur["importo_erogato"])) $newData['Importo_erogato']=AA_Utils::number_format(floatVal(str_replace(",",".",str_replace(".","",$cur['importo_erogato']))),2,".");
+            //importi: parse senza ambiguità tra formato italiano (1.234,56) e decimale con punto (1234.56)
+            $parseNum=function($v){
+                $s=trim((string)$v);
+                if(strpos($s,",")!==false) return floatval(str_replace(",",".",str_replace(".","",$s)));
+                return floatval($s);
+            };
+            if($provided('importo_impegnato')) $newData['Importo_impegnato']=AA_Utils::number_format($parseNum($cur['importo_impegnato']),2,".");
+            if($provided('importo_erogato')) $newData['Importo_erogato']=AA_Utils::number_format($parseNum($cur['importo_erogato']),2,".");
 
             //------------------------ allegati (merge, FR-GECO-04) -----------------------------
             //Allegati-file sempre preservati; per ogni colonna link_* presente nell'intestazione

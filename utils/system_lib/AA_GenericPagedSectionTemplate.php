@@ -362,7 +362,7 @@ class AA_GenericPagedSectionTemplate
                         "type" => "icon",
                         "icon" => "mdi mdi-pencil-box-multiple",
                         "label" => "Aggiorna da CSV",
-                        "width" => 140,
+                        "width" => 190,
                         "tooltip" => "Aggiornamento massivo da file CSV",
                         "click" => $updateMultiClickAction
                     ));
